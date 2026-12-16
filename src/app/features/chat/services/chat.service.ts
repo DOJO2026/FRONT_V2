@@ -125,7 +125,7 @@ export class ChatService {
     this.thinkingStep.set('Enviando consulta al agente...');
 
     try {
-      const response = await fetch(`/api/v1/chat/messages`, {
+      const response = await fetch(`${environment.apiBaseUrl}/api/v1/chat/messages`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
