@@ -9,7 +9,7 @@ export interface MessageSource {
 }
 
 export interface ChatMessagesRequest {
-  conversationId: number;
+  conversationId?: number;
   content: string;
   temperature: number;
   reasoningDepth: 'disabled' | 'standard' | 'deep';

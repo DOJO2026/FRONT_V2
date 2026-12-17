@@ -130,8 +130,8 @@ export class ChatStateService {
     return /^\d+$/.test(id) && Number(id) > 0;
   }
 
-  toBackendConversationId(id: string): number {
-    return this.isPersistedConversationId(id) ? Number(id) : 0;
+  toBackendConversationId(id: string): number | undefined {
+    return this.isPersistedConversationId(id) ? Number(id) : undefined;
   }
 
   syncConversationId(localId: string, backendId: number): string {

@@ -125,8 +125,9 @@ export class ChatService {
 
   private async postMessage(conversationId: string, content: string, _isClaimContext: boolean): Promise<void> {
     const requestAttachedDocs = [...this.attachedDocs()];
+    const backendConversationId = this.chatState.toBackendConversationId(conversationId);
     const request: ChatMessagesRequest = {
-      conversationId: this.chatState.toBackendConversationId(conversationId),
+      ...(backendConversationId !== undefined ? { conversationId: backendConversationId } : {}),
       content,
       temperature: this.settingsService.temperature(),
       reasoningDepth: this.settingsService.reasoningDepth(),
