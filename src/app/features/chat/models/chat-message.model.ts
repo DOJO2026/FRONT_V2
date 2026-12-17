@@ -9,21 +9,31 @@ export interface MessageSource {
 }
 
 export interface ChatMessagesRequest {
-  conversationId: string;
+  conversationId: number;
   content: string;
-  modelId: string;
   temperature: number;
   reasoningDepth: 'disabled' | 'standard' | 'deep';
   stream: boolean;
   attachedDocs: string[];
 }
 
+export interface ChatMessageSourceApiResponse {
+  id?: string;
+  title: string;
+  url?: string;
+  page?: number;
+  snippet?: string;
+  confidence?: number;
+  category?: string;
+}
+
 export interface ChatMessageApiResponse {
-  conversationId: string;
+  id?: string | number;
+  conversationId: number | string;
   role: 'user' | 'assistant';
   content: string;
   timestamp: string;
-  sources?: Array<{ title: string; url?: string }>;
+  sources?: ChatMessageSourceApiResponse[];
   status?: 'sending' | 'thinking' | 'streaming' | 'complete' | 'error';
   feedback?: 'up' | 'down' | null;
   modelUsed?: string;
@@ -95,6 +105,8 @@ export interface ChatMessage {
     description?: string;
     policyNumber?: string;
   };
+  blocked?: boolean;
+  toolsUsed?: string[];
 }
 
 export interface ChatSuggestion {

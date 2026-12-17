@@ -27,6 +27,17 @@ import { AiTooltipDirective } from '../../../../../shared/ui/ai-tooltip';
           </a>
 
           <a
+            routerLink="/usuarios"
+            routerLinkActive="text-[var(--color-primary)] bg-white/5"
+            class="flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-xs text-slate-400 hover:text-white hover:bg-white/5 transition-colors"
+            aiTooltip="Directorio y búsqueda de usuarios"
+            tooltipPosition="top"
+          >
+            <ai-icon name="user" [size]="14" />
+            <span>Usuarios</span>
+          </a>
+
+          <a
             routerLink="/analytics"
             routerLinkActive="text-[var(--color-primary)] bg-white/5"
             class="flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-xs text-slate-400 hover:text-white hover:bg-white/5 transition-colors"
@@ -96,6 +107,15 @@ import { AiTooltipDirective } from '../../../../../shared/ui/ai-tooltip';
       } @else {
         <!-- Collapsed Footer View -->
         <div class="flex flex-col items-center gap-3 py-1">
+          <a
+            routerLink="/usuarios"
+            class="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
+            aiTooltip="Directorio de Usuarios"
+            tooltipPosition="right"
+          >
+            <ai-icon name="user" [size]="16" />
+          </a>
+
           <a
             routerLink="/analytics"
             class="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"

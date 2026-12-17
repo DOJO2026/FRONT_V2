@@ -318,17 +318,141 @@ import { AiTooltipDirective } from '../ai-tooltip';
                     status="online"
                   />
 
-                  <div class="flex flex-col min-w-0">
-                    <h4 class="text-base font-bold text-[#002147] truncate">
-                      {{ settingsService.userName() }}
-                    </h4>
-                    <p class="text-xs text-[#003781] font-bold">
+                  <div class="flex flex-col min-w-0 flex-1">
+                    <div class="flex items-center gap-2">
+                      <h4 class="text-base font-bold text-[#002147] truncate">
+                        {{ settingsService.userName() }}
+                      </h4>
+                      @if (settingsService.userId() > 0) {
+                        <span class="px-1.5 py-0.5 rounded text-[10px] font-mono bg-blue-50 text-[#003781] border border-blue-200">
+                          ID #{{ settingsService.userId() }}
+                        </span>
+                      }
+                    </div>
+                    <p class="text-xs text-[#003781] font-bold truncate">
                       {{ settingsService.userRole() }}
                     </p>
-                    <p class="text-[11px] text-slate-500">
-                      {{ settingsService.userDepartment() }} • diego.bueno&#64;dojo.corp
+                    <p class="text-[11px] text-slate-500 truncate">
+                      {{ settingsService.userDepartment() }} • {{ settingsService.userEmail() }}
                     </p>
                   </div>
+                </div>
+
+                <!-- Editable User Data Form (POST /api/v1/usuario) -->
+                <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col gap-3.5">
+                  <div class="flex items-center justify-between">
+                    <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500">
+                      Datos del Usuario
+                    </h4>
+                    <span class="text-[10px] font-mono text-slate-400">
+                      POST /api/v1/usuario
+                    </span>
+                  </div>
+
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label class="flex flex-col gap-1">
+                      <span class="text-[11px] font-semibold text-slate-600">Nombre</span>
+                      <input
+                        type="text"
+                        [value]="settingsService.userFirstName()"
+                        (input)="onUserFieldChange('name', $event)"
+                        placeholder="Ej. Diego"
+                        class="px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs text-[#002147] focus:outline-none focus:border-[#003781]"
+                      />
+                    </label>
+
+                    <label class="flex flex-col gap-1">
+                      <span class="text-[11px] font-semibold text-slate-600">Apellido</span>
+                      <input
+                        type="text"
+                        [value]="settingsService.userLastName()"
+                        (input)="onUserFieldChange('lastName', $event)"
+                        placeholder="Ej. Bueno"
+                        class="px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs text-[#002147] focus:outline-none focus:border-[#003781]"
+                      />
+                    </label>
+
+                    <label class="flex flex-col gap-1">
+                      <span class="text-[11px] font-semibold text-slate-600">DNI / Identificación</span>
+                      <input
+                        type="text"
+                        [value]="settingsService.userDni()"
+                        (input)="onUserFieldChange('dni', $event)"
+                        placeholder="Ej. 1020304050"
+                        class="px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs text-[#002147] focus:outline-none focus:border-[#003781]"
+                      />
+                    </label>
+
+                    <label class="flex flex-col gap-1">
+                      <span class="text-[11px] font-semibold text-slate-600">Correo electrónico</span>
+                      <input
+                        type="email"
+                        [value]="settingsService.userEmail()"
+                        (input)="onUserFieldChange('email', $event)"
+                        placeholder="usuario@dojo.corp"
+                        class="px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs text-[#002147] focus:outline-none focus:border-[#003781]"
+                      />
+                    </label>
+
+                    <label class="flex flex-col gap-1">
+                      <span class="text-[11px] font-semibold text-slate-600">Rol</span>
+                      <input
+                        type="text"
+                        [value]="settingsService.userRole()"
+                        (input)="onUserFieldChange('role', $event)"
+                        placeholder="Arquitecto Cloud & DevOps"
+                        class="px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs text-[#002147] focus:outline-none focus:border-[#003781]"
+                      />
+                    </label>
+
+                    <label class="flex flex-col gap-1">
+                      <span class="text-[11px] font-semibold text-slate-600">Departamento</span>
+                      <input
+                        type="text"
+                        [value]="settingsService.userDepartment()"
+                        (input)="onUserFieldChange('department', $event)"
+                        placeholder="Infraestructura, Cloud & Sistemas TI"
+                        class="px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs text-[#002147] focus:outline-none focus:border-[#003781]"
+                      />
+                    </label>
+
+                    <label class="flex flex-col gap-1">
+                      <span class="text-[11px] font-semibold text-slate-600">Estado</span>
+                      <select
+                        [value]="settingsService.userStatus()"
+                        (change)="onUserFieldChange('status', $event)"
+                        class="px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs text-[#002147] focus:outline-none focus:border-[#003781]"
+                      >
+                        <option value="active">active</option>
+                        <option value="busy">busy</option>
+                        <option value="inactive">inactive</option>
+                      </select>
+                    </label>
+
+                    <label class="flex flex-col gap-1">
+                      <span class="text-[11px] font-semibold text-slate-600">Avatar URL</span>
+                      <input
+                        type="url"
+                        [value]="settingsService.userAvatarUrl()"
+                        (input)="onUserFieldChange('avatarUrl', $event)"
+                        placeholder="https://..."
+                        class="px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs text-[#002147] focus:outline-none focus:border-[#003781]"
+                      />
+                    </label>
+                  </div>
+
+                  @if (settingsService.userPermissions().length > 0) {
+                    <div class="pt-1 flex flex-wrap items-center gap-1.5">
+                      <span class="text-[10px] font-semibold uppercase tracking-wide text-slate-400 mr-1">
+                        Permisos:
+                      </span>
+                      @for (permission of settingsService.userPermissions(); track permission) {
+                        <span class="px-2 py-0.5 rounded-md text-[10px] font-mono bg-white text-slate-600 border border-slate-200">
+                          {{ permission }}
+                        </span>
+                      }
+                    </div>
+                  }
                 </div>
 
                 <!-- Monthly Quota Card -->
@@ -366,10 +490,11 @@ import { AiTooltipDirective } from '../ai-tooltip';
                     <ai-button
                       variant="secondary"
                       size="sm"
+                      [disabled]="settingsService.quotaRequestPending() || settingsService.isSavingUser()"
                       (click)="settingsService.requestQuotaExpansion()"
                     >
                       <ai-icon name="plus" [size]="14" />
-                      <span>Solicitar Ampliación (+50K)</span>
+                      <span>{{ settingsService.quotaRequestPending() ? 'Actualizando...' : 'Solicitar Ampliación (+50K)' }}</span>
                     </ai-button>
                   </div>
                 </div>
@@ -431,6 +556,19 @@ import { AiTooltipDirective } from '../ai-tooltip';
             }
           </div>
 
+          <!-- Save Feedback Banner -->
+          @if (settingsService.saveUserError()) {
+            <div class="px-6 py-2.5 bg-red-50 border-t border-red-200 text-xs text-red-700 flex items-center gap-2">
+              <ai-icon name="shield" [size]="14" class="text-red-600 flex-shrink-0" />
+              <span class="truncate">{{ settingsService.saveUserError() }}</span>
+            </div>
+          } @else if (settingsService.saveUserSuccess()) {
+            <div class="px-6 py-2.5 bg-emerald-50 border-t border-emerald-200 text-xs text-emerald-700 flex items-center gap-2">
+              <ai-icon name="check" [size]="14" class="text-emerald-600 flex-shrink-0" />
+              <span class="truncate">{{ settingsService.saveUserSuccess() }}</span>
+            </div>
+          }
+
           <!-- Footer -->
           <div class="px-6 py-3.5 border-t border-[#dbe6f0] bg-slate-50 flex items-center justify-between text-xs">
             <button
@@ -441,8 +579,13 @@ import { AiTooltipDirective } from '../ai-tooltip';
               Restablecer valores predeterminados
             </button>
 
-            <ai-button variant="primary" size="sm" (click)="settingsService.close()">
-              <span>Guardar & Aplicar</span>
+            <ai-button
+              variant="primary"
+              size="sm"
+              [disabled]="settingsService.isSavingUser()"
+              (click)="onSaveAndApply()"
+            >
+              <span>{{ settingsService.isSavingUser() ? 'Guardando...' : 'Guardar & Aplicar' }}</span>
             </ai-button>
           </div>
         </div>
@@ -473,5 +616,20 @@ export class AiSettingsModalComponent {
   protected onThresholdChange(event: Event): void {
     const val = parseFloat((event.target as HTMLInputElement).value);
     this.settingsService.setSimilarityThreshold(val);
+  }
+
+  protected onUserFieldChange(
+    field: 'name' | 'lastName' | 'dni' | 'email' | 'role' | 'department' | 'status' | 'avatarUrl',
+    event: Event
+  ): void {
+    const value = (event.target as HTMLInputElement | HTMLSelectElement).value;
+    this.settingsService.updateUserProfileField({ [field]: value });
+  }
+
+  protected async onSaveAndApply(): Promise<void> {
+    const result = await this.settingsService.saveUserAndSettings();
+    if (result.success) {
+      this.settingsService.close();
+    }
   }
 }

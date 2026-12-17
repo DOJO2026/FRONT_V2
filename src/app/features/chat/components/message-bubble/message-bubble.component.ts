@@ -66,6 +66,9 @@ import { ChatService } from '../../services/chat.service';
                     {{ message().modelUsed }}
                   </span>
                 }
+                @if (message().blocked) {
+                  <ai-chip variant="danger" size="sm">Bloqueado</ai-chip>
+                }
                 @if (isHalted()) {
                   <ai-chip variant="warning" size="sm">Detenido</ai-chip>
                 } @else if (message().status === 'streaming') {
@@ -79,6 +82,14 @@ import { ChatService } from '../../services/chat.service';
                 {{ message().timestamp }}
               </span>
             </div>
+
+            <!-- Blocked Guardrail Notice -->
+            @if (message().blocked) {
+              <div class="mb-3 px-3 py-2 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-center gap-2">
+                <ai-icon name="shield" [size]="14" class="text-red-600 flex-shrink-0" />
+                <span>Esta respuesta fue bloqueada por las políticas de seguridad del agente.</span>
+              </div>
+            }
 
             <!-- Formatted Markdown-like Content -->
             <div class="text-sm text-slate-700 leading-relaxed space-y-3 prose max-w-none">
@@ -103,6 +114,20 @@ import { ChatService } from '../../services/chat.service';
                 <span class="inline-block w-2 h-4.5 bg-[var(--color-primary)] ml-1 align-middle animate-pulse rounded-sm shadow-[0_0_10px_var(--color-primary)]"></span>
               }
             </div>
+
+            <!-- Tools Used Badges -->
+            @if (message().toolsUsed && message().toolsUsed!.length > 0) {
+              <div class="mt-3 pt-2.5 border-t border-slate-100 flex flex-wrap items-center gap-1.5">
+                <span class="text-[10px] font-semibold uppercase tracking-wide text-slate-400 mr-1">
+                  Herramientas:
+                </span>
+                @for (tool of message().toolsUsed; track tool) {
+                  <span class="px-2 py-0.5 rounded-md text-[10px] font-mono bg-blue-50 text-[#003781] border border-blue-200/70">
+                    {{ tool }}
+                  </span>
+                }
+              </div>
+            }
 
             <!-- Interactive Claim Workflow Component (if applicable) -->
             @if (message().interactiveType) {
@@ -164,29 +189,36 @@ import { ChatService } from '../../services/chat.service';
                             <span class="text-xs font-semibold text-[#002147] group-hover/source:text-[#003781] transition-colors truncate" [title]="source.title">
                               {{ source.title }}
                             </span>
-                            <ai-chip variant="success" size="sm">
-                              {{ source.confidence }}% match
-                            </ai-chip>
+                            @if (source.confidence > 0) {
+                              <ai-chip variant="success" size="sm">
+                                {{ source.confidence }}% match
+                              </ai-chip>
+                            }
                           </div>
 
                           <div class="flex items-center justify-between text-[10px] text-slate-500">
-                            <div class="flex items-center gap-1.5">
+                            <div class="flex items-center gap-1.5 min-w-0">
                               @if (source.page) {
                                 <span>Pág. {{ source.page }}</span>
                               }
                               @if (source.category) {
                                 <span>• {{ source.category }}</span>
                               }
+                              @if (!source.page && !source.category && source.url) {
+                                <span class="truncate text-[#007ab3]" [title]="source.url">{{ source.url }}</span>
+                              }
                             </div>
-                            <span class="text-[#007ab3] opacity-0 group-hover/source:opacity-100 transition-opacity text-[10px] font-medium flex items-center gap-0.5">
-                              <span>Inspeccionar</span>
+                            <span class="text-[#007ab3] opacity-0 group-hover/source:opacity-100 transition-opacity text-[10px] font-medium flex items-center gap-0.5 flex-shrink-0">
+                              <span>{{ source.url && !source.snippet ? 'Abrir enlace' : 'Inspeccionar' }}</span>
                               <ai-icon name="chevron-right" [size]="10" />
                             </span>
                           </div>
 
-                          <p class="text-[11px] text-slate-600 italic line-clamp-2 bg-white p-1.5 rounded border border-slate-200">
-                            "{{ source.snippet }}"
-                          </p>
+                          @if (source.snippet) {
+                            <p class="text-[11px] text-slate-600 italic line-clamp-2 bg-white p-1.5 rounded border border-slate-200">
+                              "{{ source.snippet }}"
+                            </p>
+                          }
                         </div>
                       }
                     </div>
@@ -350,6 +382,10 @@ export class MessageBubbleComponent {
   }
 
   protected onOpenSource(source: MessageSource): void {
+    if (source.url && !source.snippet) {
+      window.open(source.url, '_blank', 'noopener,noreferrer');
+      return;
+    }
     this.ragService.open(source);
   }
 

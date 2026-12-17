@@ -4,6 +4,7 @@ import { SettingsService } from '../../../core/services/settings.service';
 import {
   ChatMessage,
   ChatMessageApiResponse,
+  ChatMessageSourceApiResponse,
   ChatMessagesRequest,
   ChatValidationError,
   MessageSource,
@@ -48,17 +49,28 @@ export class ChatService {
   // Loading and error state for messages
   readonly isLoadingMessages = signal(false);
   readonly messagesError = signal<string | null>(null);
+  private readonly skipNextLoadConversationIds = new Set<string>();
 
   constructor() {
     effect(() => {
       const conversationId = this.chatState.activeChatId();
-      if (conversationId) {
+      if (!conversationId) return;
+
+      if (this.skipNextLoadConversationIds.has(conversationId)) {
+        this.skipNextLoadConversationIds.delete(conversationId);
+        return;
+      }
+
+      if (this.chatState.isPersistedConversationId(conversationId)) {
         void this.loadConversationMessages(conversationId);
       }
     });
   }
 
   startClaimFlow(): void {
+    if (!this.chatState.activeChatId()) {
+      this.chatState.newChat();
+    }
     const activeId = this.chatState.activeChatId();
     this.chatState.renameChat(activeId, 'Diagnóstico de Incidencia #INC-8942');
     this.sendMessage('Reportar una incidencia técnica en producción');
@@ -67,6 +79,9 @@ export class ChatService {
   sendMessage(content: string): void {
     if (!content.trim() || this.isGenerating()) return;
 
+    if (!this.chatState.activeChatId()) {
+      this.chatState.newChat();
+    }
     const activeId = this.chatState.activeChatId();
     const currentMessages = this.conversationStore()[activeId] || [];
     const lastAssistantMsg = [...currentMessages].reverse().find((m) => m.role === 'assistant');
@@ -111,9 +126,8 @@ export class ChatService {
   private async postMessage(conversationId: string, content: string, _isClaimContext: boolean): Promise<void> {
     const requestAttachedDocs = [...this.attachedDocs()];
     const request: ChatMessagesRequest = {
-      conversationId,
+      conversationId: this.chatState.toBackendConversationId(conversationId),
       content,
-      modelId: this.settingsService.selectedModel(),
       temperature: this.settingsService.temperature(),
       reasoningDepth: this.settingsService.reasoningDepth(),
       stream: this.settingsService.streamOutput(),
@@ -129,26 +143,31 @@ export class ChatService {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Accept': request.stream ? 'text/event-stream' : 'application/json'
+          'Accept': request.stream ? 'text/event-stream, application/json' : 'application/json'
         },
         body: JSON.stringify(request)
       });
 
       if (!response.ok) {
-        await this.handleApiError(response);
+        await this.handleApiError(response, conversationId);
         return;
       }
 
-      if (request.stream) {
+      const contentType = response.headers.get('content-type')?.toLowerCase() ?? '';
+      if (contentType.includes('text/event-stream')) {
         await this.consumeStreamingResponse(conversationId, response);
       } else {
-        const payload = await response.json() as ChatMessageApiResponse | { success?: boolean; data?: { message?: ChatMessageApiResponse } };
-        const message = 'data' in payload && payload.data?.message
-          ? payload.data.message
-          : payload as ChatMessageApiResponse;
+        const payload = await response.json() as
+          | ChatMessageApiResponse
+          | { success?: boolean; data?: ChatMessageApiResponse | { message?: ChatMessageApiResponse } };
+        const message = this.extractSingleMessage(payload);
         this.isThinking.set(false);
         this.thinkingStep.set('');
-        this.appendApiMessage(conversationId, message);
+        if (message) {
+          this.appendApiMessage(conversationId, message);
+        } else {
+          this.appendApiError(conversationId, 'La respuesta del agente no tiene un formato válido.');
+        }
       }
     } catch (error) {
       this.appendApiError(conversationId, error instanceof Error ? error.message : 'No fue posible conectar con el agente.');
@@ -160,7 +179,25 @@ export class ChatService {
     }
   }
 
-  private async handleApiError(response: Response): Promise<void> {
+  private extractSingleMessage(
+    payload: ChatMessageApiResponse | { success?: boolean; data?: ChatMessageApiResponse | { message?: ChatMessageApiResponse } }
+  ): ChatMessageApiResponse | null {
+    if (!payload || typeof payload !== 'object') return null;
+    if ('data' in payload && payload.data && typeof payload.data === 'object') {
+      if ('message' in payload.data && payload.data.message) {
+        return payload.data.message;
+      }
+      if ('content' in payload.data) {
+        return payload.data as ChatMessageApiResponse;
+      }
+    }
+    if ('content' in payload) {
+      return payload as ChatMessageApiResponse;
+    }
+    return null;
+  }
+
+  private async handleApiError(response: Response, conversationId: string): Promise<void> {
     this.isThinking.set(false);
     this.thinkingStep.set('');
 
@@ -171,7 +208,7 @@ export class ChatService {
           const field = item.loc?.length ? item.loc.join('.') : 'Solicitud';
           return `${field}: ${item.msg}`;
         }).join('\n') || 'Los datos enviados no son válidos.';
-        this.appendApiError(this.chatState.activeChatId(), `Error 422 — Datos inválidos\n${details}`);
+        this.appendApiError(conversationId, `Error 422 — Datos inválidos\n${details}`);
         return;
       } catch {
         // Fall through to generic handling.
@@ -187,7 +224,7 @@ export class ChatService {
     } catch {
       // Preserve the generic status message.
     }
-    this.appendApiError(this.chatState.activeChatId(), message);
+    this.appendApiError(conversationId, message);
   }
 
   private appendApiError(conversationId: string, message: string): void {
@@ -321,7 +358,8 @@ export class ChatService {
     conversationId: string,
     messageId: string,
     finalContent: string,
-    sources: MessageSource[]
+    sources: MessageSource[],
+    metadata: Partial<ChatMessage> = {}
   ): void {
     this.clearAllTimers();
     this.isStreaming.set(false);
@@ -335,8 +373,9 @@ export class ChatService {
           m.id === messageId
             ? {
                 ...m,
+                ...metadata,
                 content: finalContent,
-                status: 'complete',
+                status: metadata.status === 'error' ? 'error' : 'complete',
                 sources
               }
             : m
@@ -435,17 +474,19 @@ export class ChatService {
     }
 
     const aiMsgId = `ai-${Date.now()}`;
+    let currentConversationId = conversationId;
     let accumulatedContent = '';
     let sources: MessageSource[] = [];
+    const finalMetadata: Partial<ChatMessage> = {};
 
     this.isThinking.set(false);
     this.thinkingStep.set('');
     this.isStreaming.set(true);
     this.activeStreamingMessageId = aiMsgId;
 
-    this.appendMessage(conversationId, {
+    this.appendMessage(currentConversationId, {
       id: aiMsgId,
-      conversationId,
+      conversationId: currentConversationId,
       role: 'assistant',
       content: '',
       timestamp: this.getCurrentTimeString(),
@@ -458,6 +499,30 @@ export class ChatService {
     const decoder = new TextDecoder();
     let buffer = '';
     let eventName = 'message';
+    let dataLines: string[] = [];
+
+    const flushEvent = () => {
+      if (!dataLines.length) return;
+      const rawData = dataLines.join('\n');
+      dataLines = [];
+      const currentEvent = eventName;
+      eventName = 'message';
+
+      this.processStreamEvent(
+        currentConversationId,
+        aiMsgId,
+        currentEvent,
+        rawData,
+        (delta) => { accumulatedContent += delta; },
+        (nextSources) => { sources = nextSources; },
+        (meta, backendConvId) => {
+          Object.assign(finalMetadata, meta);
+          if (backendConvId !== undefined) {
+            currentConversationId = this.reconcileConversationId(currentConversationId, backendConvId);
+          }
+        }
+      );
+    };
 
     while (true) {
       const { done, value } = await reader.read();
@@ -466,27 +531,28 @@ export class ChatService {
 
       const lines = buffer.split('\n');
       buffer = lines.pop() ?? '';
-      let dataLines: string[] = [];
 
-      for (const line of lines) {
+      for (const rawLine of lines) {
+        const line = rawLine.replace(/\r$/, '');
         if (line.startsWith('event:')) {
           eventName = line.slice(6).trim();
         } else if (line.startsWith('data:')) {
           dataLines.push(line.slice(5).trim());
         } else if (line === '') {
-          if (dataLines.length) {
-            const rawData = dataLines.join('\n');
-            this.processStreamEvent(conversationId, aiMsgId, eventName, rawData,
-              (delta) => { accumulatedContent += delta; },
-              (nextSources) => { sources = nextSources; });
-            dataLines = [];
-            eventName = 'message';
-          }
+          flushEvent();
         }
       }
     }
 
-    this.finalizeStreaming(conversationId, aiMsgId, accumulatedContent, sources);
+    if (buffer.trim()) {
+      const trailing = buffer.replace(/\r$/, '');
+      if (trailing.startsWith('data:')) {
+        dataLines.push(trailing.slice(5).trim());
+      }
+    }
+    flushEvent();
+
+    this.finalizeStreaming(currentConversationId, aiMsgId, accumulatedContent, sources, finalMetadata);
   }
 
   private processStreamEvent(
@@ -495,7 +561,8 @@ export class ChatService {
     eventName: string,
     rawData: string,
     appendDelta: (delta: string) => void,
-    setSources: (sources: MessageSource[]) => void
+    setSources: (sources: MessageSource[]) => void,
+    applyMetadata: (metadata: Partial<ChatMessage>, backendConversationId?: number | string) => void
   ): void {
     try {
       const data = JSON.parse(rawData) as unknown;
@@ -508,16 +575,8 @@ export class ChatService {
           this.isStreaming.set(false);
         }
       } else if (eventName === 'sources') {
-        const payload = Array.isArray(data) ? data : [];
-        const mapped = payload.map((source: { title?: string; url?: string; id?: string; page?: number; snippet?: string; confidence?: number; category?: string }, index: number) => ({
-          id: source.id || `src-api-${index}-${Date.now()}`,
-          title: source.title || 'Fuente documental',
-          url: source.url,
-          page: source.page,
-          snippet: source.snippet || '',
-          confidence: source.confidence ?? 0,
-          category: source.category
-        }));
+        const payload = Array.isArray(data) ? data as ChatMessageSourceApiResponse[] : [];
+        const mapped = this.mapApiSources(payload);
         setSources(mapped);
         this.updateMessageSources(conversationId, aiMsgId, mapped);
       } else if (eventName === 'token') {
@@ -530,9 +589,44 @@ export class ChatService {
           const current = messages.find((m) => m.id === aiMsgId)?.content || '';
           this.updateMessageContent(conversationId, aiMsgId, current + payload.delta, 'streaming');
         }
-      } else if (eventName === 'done') {
-        // Finalize after the stream loop completes so remaining chunks are preserved.
-        this.isStreaming.set(false);
+      } else if (eventName === 'done' || eventName === 'message') {
+        const payload = data as Partial<ChatMessageApiResponse> & { delta?: string };
+        if (payload.delta) {
+          this.isThinking.set(false);
+          this.isStreaming.set(true);
+          appendDelta(payload.delta);
+          const messages = this.conversationStore()[conversationId] || [];
+          const current = messages.find((m) => m.id === aiMsgId)?.content || '';
+          this.updateMessageContent(conversationId, aiMsgId, current + payload.delta, 'streaming');
+        }
+        if (payload.content && eventName === 'done') {
+          const messages = this.conversationStore()[conversationId] || [];
+          const current = messages.find((m) => m.id === aiMsgId)?.content || '';
+          if (!current) {
+            appendDelta(payload.content);
+            this.updateMessageContent(conversationId, aiMsgId, payload.content, 'streaming');
+          }
+        }
+        if (Array.isArray(payload.sources) && payload.sources.length > 0) {
+          const mapped = this.mapApiSources(payload.sources);
+          setSources(mapped);
+          this.updateMessageSources(conversationId, aiMsgId, mapped);
+        }
+        const metadata: Partial<ChatMessage> = {};
+        if (payload.modelUsed) metadata.modelUsed = payload.modelUsed;
+        if (payload.interactiveType) metadata.interactiveType = payload.interactiveType;
+        if (payload.claimDetails) metadata.claimDetails = payload.claimDetails;
+        if (payload.feedback !== undefined) metadata.feedback = payload.feedback;
+        if (payload.status) metadata.status = payload.status;
+        if (payload.timestamp) metadata.timestamp = payload.timestamp;
+        if (payload.blocked !== undefined) metadata.blocked = payload.blocked;
+        if (Array.isArray(payload.toolsUsed)) metadata.toolsUsed = payload.toolsUsed;
+
+        applyMetadata(metadata, payload.conversationId);
+
+        if (eventName === 'done') {
+          this.isStreaming.set(false);
+        }
       }
     } catch {
       // Ignore malformed SSE events and continue consuming the stream.
@@ -540,27 +634,68 @@ export class ChatService {
   }
 
   private appendApiMessage(conversationId: string, message: ChatMessageApiResponse): void {
-    if (message.role === 'assistant') {
-      this.appendMessage(conversationId, {
-        id: `ai-${Date.now()}`,
-        conversationId: message.conversationId || conversationId,
-        role: 'assistant',
-        content: message.content,
-        timestamp: message.timestamp || this.getCurrentTimeString(),
-        sources: message.sources?.map((source, index) => ({
-          id: `src-api-${index}-${Date.now()}`,
-          title: source.title,
-          url: source.url,
-          snippet: '',
-          confidence: 0
-        })) || [],
-        status: message.status === 'error' ? 'error' : 'complete',
-        feedback: message.feedback,
-        modelUsed: message.modelUsed,
-        interactiveType: message.interactiveType,
-        claimDetails: message.claimDetails
-      });
+    const targetConversationId = this.reconcileConversationId(conversationId, message.conversationId);
+
+    this.appendMessage(targetConversationId, {
+      id: message.id !== undefined && message.id !== null ? String(message.id) : `ai-${Date.now()}`,
+      conversationId: targetConversationId,
+      role: 'assistant',
+      content: message.content || '',
+      timestamp: message.timestamp || this.getCurrentTimeString(),
+      sources: this.mapApiSources(message.sources),
+      status: message.status === 'error' ? 'error' : 'complete',
+      feedback: message.feedback,
+      modelUsed: message.modelUsed,
+      interactiveType: message.interactiveType,
+      claimDetails: message.claimDetails,
+      blocked: message.blocked ?? false,
+      toolsUsed: Array.isArray(message.toolsUsed) ? message.toolsUsed : undefined
+    });
+  }
+
+  private reconcileConversationId(localConversationId: string, backendConversationId?: number | string): string {
+    if (backendConversationId === undefined || backendConversationId === null) {
+      return localConversationId;
     }
+
+    const numericId = Number(backendConversationId);
+    if (!Number.isInteger(numericId) || numericId <= 0) {
+      return localConversationId;
+    }
+
+    const resolvedId = String(numericId);
+    if (resolvedId === localConversationId) {
+      return localConversationId;
+    }
+
+    this.skipNextLoadConversationIds.add(resolvedId);
+
+    this.conversationStore.update((store) => {
+      const localMessages = (store[localConversationId] || []).map((msg) => ({
+        ...msg,
+        conversationId: resolvedId
+      }));
+      const existingMessages = store[resolvedId] || [];
+      const nextStore = { ...store };
+      delete nextStore[localConversationId];
+      nextStore[resolvedId] = existingMessages.length ? [...existingMessages, ...localMessages] : localMessages;
+      return nextStore;
+    });
+
+    return this.chatState.syncConversationId(localConversationId, numericId);
+  }
+
+  private mapApiSources(sources?: ChatMessageSourceApiResponse[]): MessageSource[] {
+    if (!Array.isArray(sources)) return [];
+    return sources.map((source, index) => ({
+      id: source.id || `src-api-${index}-${Date.now()}`,
+      title: source.title || 'Fuente documental',
+      url: source.url,
+      page: source.page,
+      snippet: source.snippet || '',
+      confidence: source.confidence ?? 0,
+      category: source.category
+    }));
   }
 
   private updateMessageSources(conversationId: string, messageId: string, sources: MessageSource[]): void {
@@ -576,6 +711,10 @@ export class ChatService {
   }
 
   async loadConversationMessages(conversationId: string): Promise<void> {
+    if (!this.chatState.isPersistedConversationId(conversationId)) {
+      return;
+    }
+
     this.isLoadingMessages.set(true);
     this.messagesError.set(null);
 
@@ -599,15 +738,21 @@ export class ChatService {
         throw new Error(`No fue posible cargar los mensajes (${response.status}).`);
       }
 
-      const payload = await response.json() as ChatMessage[] | { data?: { messages?: ChatMessage[] }; messages?: ChatMessage[] };
-      let messages: ChatMessage[];
+      const payload = await response.json() as
+        | ChatMessageApiResponse[]
+        | { data?: ChatMessageApiResponse[] | { messages?: ChatMessageApiResponse[] }; messages?: ChatMessageApiResponse[]; items?: ChatMessageApiResponse[] };
 
+      let messages: ChatMessageApiResponse[] = [];
       if (Array.isArray(payload)) {
         messages = payload;
-      } else if (payload.data?.messages) {
+      } else if (Array.isArray(payload?.data)) {
+        messages = payload.data;
+      } else if (payload?.data && typeof payload.data === 'object' && Array.isArray(payload.data.messages)) {
         messages = payload.data.messages;
-      } else {
-        messages = payload.messages || [];
+      } else if (Array.isArray(payload?.messages)) {
+        messages = payload.messages;
+      } else if (Array.isArray(payload?.items)) {
+        messages = payload.items;
       }
 
       this.conversationStore.update((store) => ({
@@ -621,23 +766,23 @@ export class ChatService {
     }
   }
 
-  private normalizeApiMessage(conversationId: string, message: ChatMessage): ChatMessage {
+  private normalizeApiMessage(conversationId: string, message: ChatMessageApiResponse): ChatMessage {
     return {
-      ...message,
-      id: message.id || `msg-${Date.now()}-${Math.random()}`,
-      conversationId: message.conversationId || conversationId,
+      id: message.id !== undefined && message.id !== null ? String(message.id) : `msg-${Date.now()}-${Math.random()}`,
+      conversationId: message.conversationId !== undefined && message.conversationId !== null
+        ? String(message.conversationId)
+        : conversationId,
       role: message.role === 'assistant' ? 'assistant' : 'user',
+      content: message.content || '',
       timestamp: message.timestamp || this.getCurrentTimeString(),
       status: message.status || 'complete',
-      sources: message.sources?.map((source, index) => ({
-        id: source.id || `src-api-${index}-${Date.now()}`,
-        title: source.title || 'Fuente documental',
-        url: source.url,
-        page: source.page,
-        snippet: source.snippet || '',
-        confidence: source.confidence ?? 0,
-        category: source.category
-      })) || []
+      feedback: message.feedback,
+      modelUsed: message.modelUsed,
+      interactiveType: message.interactiveType,
+      claimDetails: message.claimDetails,
+      blocked: message.blocked ?? false,
+      toolsUsed: Array.isArray(message.toolsUsed) ? message.toolsUsed : undefined,
+      sources: this.mapApiSources(message.sources)
     };
   }
 }

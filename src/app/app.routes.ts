@@ -7,6 +7,7 @@ import { AnalyticsDashboardComponent } from './features/analytics/pages/analytic
 import { KnowledgeBaseComponent } from './features/knowledge/pages/knowledge-base/knowledge-base.component';
 import { HistoryDashboardComponent } from './features/history/pages/history-dashboard/history-dashboard.component';
 import { ClaimsDashboardComponent } from './features/claims/pages/claims-dashboard/claims-dashboard.component';
+import { UsersDirectoryComponent } from './features/users/pages/users-directory/users-directory.component';
 
 export const routes: Routes = [
     {
@@ -39,9 +40,18 @@ export const routes: Routes = [
                 component: AnalyticsDashboardComponent
             },
             {
+                path: 'usuarios',
+                component: UsersDirectoryComponent
+            },
+            {
+                path: 'users',
+                redirectTo: 'usuarios',
+                pathMatch: 'full'
+            },
+            {
                 path: 'design-system',
                 component: DesignSystemComponent
             }
         ]
     }
-];
+];

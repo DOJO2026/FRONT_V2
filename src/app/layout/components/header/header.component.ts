@@ -70,6 +70,14 @@ import { AiTooltipDirective } from '../../../shared/ui/ai-tooltip';
             <span>Reclamos & Power Automate</span>
             <span class="w-1.5 h-1.5 rounded-full bg-blue-600 animate-pulse"></span>
           </a>
+          <a
+            routerLink="/usuarios"
+            routerLinkActive="text-[#003781] font-semibold bg-blue-50/70"
+            class="px-3 py-1.5 rounded-lg hover:text-[#003781] hover:bg-slate-50 transition-colors cursor-pointer flex items-center gap-1.5"
+          >
+            <ai-icon name="user" [size]="14" />
+            <span>Usuarios</span>
+          </a>
           <button
             type="button"
             (click)="shortcutsService.open()"
@@ -120,7 +128,7 @@ import { AiTooltipDirective } from '../../../shared/ui/ai-tooltip';
         <div
           class="flex items-center gap-2 px-2 sm:px-2.5 py-1 rounded-full border border-slate-200 hover:border-slate-300 bg-slate-50/80 hover:bg-slate-100 transition-all cursor-pointer select-none"
           (click)="settingsService.open('profile')"
-          aiTooltip="Perfil de Diego Bueno • Arquitecto Cloud DOJO 2.0"
+          [aiTooltip]="'Perfil de ' + user().name + ' • ' + user().role"
           tooltipPosition="bottom"
         >
           <ai-avatar

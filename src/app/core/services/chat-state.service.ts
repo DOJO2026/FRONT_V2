@@ -1,25 +1,40 @@
-import { Injectable, computed, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
 import { ChatConversation, UserProfile } from '../models/chat.model';
 import { environment } from '../../../environments/environment';
+import { UserService } from './user.service';
 
 @Injectable({
   providedIn: 'root'
 })
 export class ChatStateService {
+  private readonly userService = inject(UserService);
+
   readonly sidebarCollapsed = signal<boolean>(true);
   readonly mobileMenuOpen = signal<boolean>(false);
 
-  readonly userProfile = signal<UserProfile>({
-    name: 'Diego Bueno',
-    role: 'Arquitecto Cloud & DevOps · DOJO 2.0',
-    email: 'diego.bueno@dojo.corp',
-    status: 'online',
-    tokensUsed: 42350,
-    tokenLimit: 100000
+  readonly userProfile = computed<UserProfile>(() => {
+    const user = this.userService.user();
+    return {
+      id: user.id,
+      name: this.userService.fullName(),
+      lastName: user.lastName,
+      dni: user.dni,
+      role: user.role,
+      email: user.email,
+      department: user.department,
+      avatarInitials: user.avatarInitials,
+      avatarUrl: user.avatarUrl || undefined,
+      status: this.userService.presenceStatus(),
+      backendStatus: user.status,
+      tokensUsed: user.tokensUsed,
+      tokenLimit: user.tokensQuota,
+      quotaPercent: user.quotaPercent,
+      permissions: user.permissions
+    };
   });
 
   readonly searchQuery = signal<string>('');
-  readonly activeChatId = signal<string>('chat-1');
+  readonly activeChatId = signal<string>('');
 
   readonly conversations = signal<ChatConversation[]>([]);
   readonly isLoadingConversations = signal(false);
@@ -109,6 +124,48 @@ export class ChatStateService {
       dateGroup: conversation.dateGroup || 'Hoy',
       archived: conversation.archived ?? false
     };
+  }
+
+  isPersistedConversationId(id: string): boolean {
+    return /^\d+$/.test(id) && Number(id) > 0;
+  }
+
+  toBackendConversationId(id: string): number {
+    return this.isPersistedConversationId(id) ? Number(id) : 0;
+  }
+
+  syncConversationId(localId: string, backendId: number): string {
+    const resolvedId = String(backendId);
+    if (!this.isPersistedConversationId(resolvedId) || localId === resolvedId) {
+      return localId;
+    }
+
+    this.conversations.update((list) => {
+      const hasResolved = list.some((c) => c.id === resolvedId);
+      if (hasResolved) {
+        return list.filter((c) => c.id !== localId);
+      }
+      const hasLocal = list.some((c) => c.id === localId);
+      if (hasLocal) {
+        return list.map((c) => (c.id === localId ? { ...c, id: resolvedId } : c));
+      }
+      return [
+        {
+          id: resolvedId,
+          title: 'Nueva conversación',
+          updatedAt: 'Ahora',
+          dateGroup: 'Hoy',
+          messageCount: 1
+        },
+        ...list
+      ];
+    });
+
+    if (this.activeChatId() === localId) {
+      this.activeChatId.set(resolvedId);
+    }
+
+    return resolvedId;
   }
 
   toggleArchive(id: string): void {
